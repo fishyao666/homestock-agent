@@ -1,0 +1,77 @@
+# ---- Environment & secrets ----
+.env
+.env.local
+.env.*.local
+*.key
+*.pem
+.secrets
+config.ini
+
+# ---- Virtual environments ----
+.venv/
+venv/
+env/
+ENV/
+env.bak/
+venv.bak/
+
+# ---- Python cache ----
+__pycache__/
+*.py[cod]
+*$py.class
+*.so
+.Python
+build/
+develop-eggs/
+dist/
+downloads/
+eggs/
+.eggs/
+lib/
+lib64/
+parts/
+sdist/
+var/
+wheels/
+*.egg-info/
+.installed.cfg
+*.egg
+
+# ---- Test / type / lint cache ----
+.pytest_cache/
+.pytest-codex-temp/
+.mypy_cache/
+.ruff_cache/
+.coverage
+htmlcov/
+
+# ---- Logs & runtime ----
+*.log
+logs/
+.cache/
+
+# ---- Databases & local runtime data ----
+*.db
+*.sqlite
+*.sqlite3
+*.db.checkpoint
+tmp/
+temp/
+output/
+
+# ---- Node / web build ----
+node_modules/
+web/dist/
+
+# ---- Editors / OS ----
+.idea/
+.vscode/
+*.swp
+*.swo
+.DS_Store
+
+# ---- OCR / browser local assets ----
+Tesseract-OCR/
+.stage3-browser/
+.stage3-ocr-temp/
+.homestock-eval-*/

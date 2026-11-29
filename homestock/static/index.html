@@ -1,0 +1,173 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>HomeStock 控制台</title>
+<style>
+:root{--bg:#0f172a;--panel:#1e293b;--line:#334155;--text:#e2e8f0;--muted:#94a3b8;--accent:#38bdf8;--ok:#34d399;--warn:#fbbf24;--err:#f87171}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--text);font:15px/1.5 "Segoe UI",system-ui,sans-serif}
+header{display:flex;flex-wrap:wrap;gap:12px;align-items:center;justify-content:space-between;padding:16px 24px;border-bottom:1px solid var(--line);background:#111c33}
+h1{font-size:20px;margin:0;letter-spacing:.5px}
+h1 span{color:var(--accent)}
+main{max-width:1100px;margin:0 auto;padding:20px;display:grid;grid-template-columns:repeat(auto-fit,minmax(320px,1fr));gap:16px}
+section{background:var(--panel);border:1px solid var(--line);border-radius:12px;padding:16px}
+section h2{font-size:15px;margin:0 0 12px;color:var(--accent);font-weight:600}
+label{display:block;font-size:12px;color:var(--muted);margin:8px 0 4px}
+input,select,button,textarea{font:inherit;border-radius:8px;border:1px solid var(--line);background:#0b1222;color:var(--text);padding:8px 10px;width:100%}
+button{cursor:pointer;background:var(--accent);color:#062033;border:none;font-weight:600;margin-top:10px}
+button.secondary{background:#334155;color:var(--text)}
+.row{display:grid;grid-template-columns:1fr 1fr;gap:10px}
+pre{background:#0b1222;border:1px solid var(--line);border-radius:8px;padding:10px;font-size:12px;overflow:auto;max-height:240px;white-space:pre-wrap;word-break:break-word}
+table{width:100%;border-collapse:collapse;font-size:13px;margin-top:8px}
+th,td{text-align:left;padding:6px;border-bottom:1px solid var(--line)}
+th{color:var(--muted);font-weight:500}
+#status{font-size:12px;color:var(--muted);min-height:18px}
+.token{display:flex;gap:8px;align-items:center}
+.token input{width:220px}
+.muted{color:var(--muted);font-size:12px}
+.ok{color:var(--ok)}.err{color:var(--err)}.warn{color:var(--warn)}
+</style>
+</head>
+<body>
+<header>
+  <h1>Home<span>Stock</span> 控制台</h1>
+  <div class="token">
+    <input id="token" type="password" placeholder="API 令牌（未启用鉴权可留空）">
+    <button class="secondary" style="width:auto;margin:0" onclick="saveToken()">保存</button>
+  </div>
+</header>
+<p id="status" style="padding:0 24px"></p>
+<main>
+  <section>
+    <h2>库存查询</h2>
+    <label for="stockSku">SKU</label>
+    <input id="stockSku" value="milk" placeholder="例如 milk">
+    <button onclick="queryStock()">查询</button>
+    <div id="stockResult"></div>
+  </section>
+
+  <section>
+    <h2>写入库存事件</h2>
+    <div class="row">
+      <div><label for="sku">SKU</label><input id="sku" value="milk"></div>
+      <div><label for="kind">类型</label>
+        <select id="kind">
+          <option value="PURCHASE">PURCHASE 入库</option>
+          <option value="CONSUME">CONSUME 消耗</option>
+          <option value="DISCARD">DISCARD 丢弃</option>
+          <option value="RECONCILE">RECONCILE 盘点</option>
+        </select>
+      </div>
+    </div>
+    <div class="row">
+      <div><label for="quantity">数量</label><input id="quantity" type="number" min="0" value="6"></div>
+      <div><label for="version">期望版本</label><input id="version" type="number" min="0" value="0"></div>
+    </div>
+    <div class="row">
+      <div><label for="batch">批次（可选）</label><input id="batch" placeholder="B20261129"></div>
+      <div><label for="expiry">保质期（可选）</label><input id="expiry" type="date"></div>
+    </div>
+    <label for="key">幂等键</label>
+    <input id="key" placeholder="留空自动生成">
+    <button onclick="submitEvent()">提交事件</button>
+    <div id="eventResult"></div>
+  </section>
+
+  <section>
+    <h2>临期提醒</h2>
+    <label for="days">未来天数</label>
+    <input id="days" type="number" min="0" value="7">
+    <button onclick="loadExpiring()">查询临期批次</button>
+    <div id="expiringResult"></div>
+  </section>
+
+  <section>
+    <h2>Agent 对话</h2>
+    <label for="query">问题</label>
+    <input id="query" value="查询 milk 库存">
+    <button onclick="askAgent()">发送</button>
+    <div id="agentResult"></div>
+  </section>
+
+  <section>
+    <h2>SKU 别名</h2>
+    <div class="row">
+      <div><label for="alias">别名</label><input id="alias" placeholder="牛乳"></div>
+      <div><label for="aliasSku">归一到</label><input id="aliasSku" placeholder="milk"></div>
+    </div>
+    <button onclick="createAlias()">登记别名</button>
+    <div id="aliasResult"></div>
+    <p class="muted">指标：<a href="/metrics" style="color:var(--accent)">/metrics</a> · 接口文档：<a href="/docs" style="color:var(--accent)">/docs</a></p>
+  </section>
+</main>
+<script>
+const tokenInput=document.getElementById('token');
+tokenInput.value=localStorage.getItem('homestock_token')||'';
+function saveToken(){localStorage.setItem('homestock_token',tokenInput.value.trim());setStatus('令牌已保存','ok')}
+function setStatus(text,cls){const el=document.getElementById('status');el.textContent=text;el.className=cls||''}
+async function api(path,options={}){
+  const headers={'Content-Type':'application/json',...(options.headers||{})};
+  const token=tokenInput.value.trim(); if(token) headers.Authorization='Bearer '+token;
+  const response=await fetch(path,{...options,headers});
+  const data=await response.json().catch(()=>({}));
+  if(!response.ok) throw new Error(data.detail||('HTTP '+response.status));
+  return data;
+}
+function show(id,value){document.getElementById(id).innerHTML='<pre>'+JSON.stringify(value,null,2)+'</pre>'}
+async function queryStock(){
+  try{
+    const stock=await api('/api/v1/inventory/'+encodeURIComponent(document.getElementById('stockSku').value.trim()));
+    let html='<table><tr><th>字段</th><th>值</th></tr>'+
+      `<tr><td>账面数量</td><td>${stock.ledger_quantity}</td></tr>`+
+      `<tr><td>版本</td><td>${stock.version}</td></tr>`+
+      `<tr><td>物理库存</td><td class="warn">${stock.physical_stock}</td></tr>`+
+      `<tr><td>未归批数量</td><td>${stock.untracked_quantity}</td></tr></table>`;
+    if(stock.batches&&stock.batches.length){
+      html+='<table><tr><th>批次</th><th>保质期</th><th>数量</th></tr>'+
+        stock.batches.map(b=>`<tr><td>${b.batch}</td><td>${b.expiry||'-'}</td><td>${b.quantity}</td></tr>`).join('')+'</table>';
+    }else html+='<p class="muted">无批次明细</p>';
+    document.getElementById('stockResult').innerHTML=html;
+    document.getElementById('version').value=stock.version;
+    setStatus('库存查询成功','ok');
+  }catch(error){setStatus(error.message,'err')}
+}
+async function submitEvent(){
+  try{
+    const key=document.getElementById('key').value.trim()||('ui-'+Date.now().toString(36)+'-'+Math.random().toString(36).slice(2,8));
+    const body={sku:document.getElementById('sku').value.trim(),kind:document.getElementById('kind').value,
+      quantity:Number(document.getElementById('quantity').value),expected_version:Number(document.getElementById('version').value),idempotency_key:key};
+    const batch=document.getElementById('batch').value.trim(); if(batch) body.batch=batch;
+    const expiry=document.getElementById('expiry').value; if(expiry) body.expiry=expiry;
+    const result=await api('/api/v1/inventory/events',{method:'POST',body:JSON.stringify(body)});
+    show('eventResult',result); document.getElementById('version').value=result.version;
+    document.getElementById('key').value=''; setStatus(result.duplicate?'重复请求，返回原结果':'事件写入成功','ok');
+  }catch(error){setStatus(error.message,'err')}
+}
+async function loadExpiring(){
+  try{
+    const days=Number(document.getElementById('days').value);
+    const rows=await api('/api/v1/inventory/expiring?days='+days);
+    if(!rows.length){document.getElementById('expiringResult').innerHTML='<p class="muted">暂无临期批次</p>';return}
+    document.getElementById('expiringResult').innerHTML='<table><tr><th>SKU</th><th>批次</th><th>保质期</th><th>数量</th><th>剩余天数</th></tr>'+
+      rows.map(r=>`<tr><td>${r.sku}</td><td>${r.batch}</td><td>${r.expiry}</td><td>${r.quantity}</td><td>${r.days_remaining}</td></tr>`).join('')+'</table>';
+    setStatus('临期查询成功','ok');
+  }catch(error){setStatus(error.message,'err')}
+}
+async function askAgent(){
+  try{
+    const result=await api('/api/v1/agent/runs',{method:'POST',body:JSON.stringify({query:document.getElementById('query').value.trim()})});
+    show('agentResult',{status:result.status,answer:result.answer||null,steps:result.steps,history:result.history});
+    setStatus('Agent 状态：'+result.status,'ok');
+  }catch(error){setStatus(error.message,'err')}
+}
+async function createAlias(){
+  try{
+    const result=await api('/api/v1/skus/aliases',{method:'POST',body:JSON.stringify({alias:document.getElementById('alias').value.trim(),sku:document.getElementById('aliasSku').value.trim()})});
+    show('aliasResult',result); setStatus('别名已登记','ok');
+  }catch(error){setStatus(error.message,'err')}
+}
+</script>
+</body>
+</html>

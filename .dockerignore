@@ -1,0 +1,16 @@
+**
+!requirements.txt
+!agent_core/
+!agent_core/*.py
+!homestock/
+!homestock/*.py
+!homestock/index.html
+!web/
+!web/package.json
+!web/package-lock.json
+!web/index.html
+!web/tsconfig.json
+!web/vite.config.ts
+!web/src/
+!web/src/*.ts
+!web/src/*.vue
