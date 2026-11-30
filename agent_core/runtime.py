@@ -9,6 +9,7 @@ class Tool:
     schema: type[BaseModel]
     execute: Callable
     requires_approval: bool = False
+    description: str = ""  # OpenAI function-calling 描述；为空时网关回退到 name
 
 class Store:
     def __init__(self, path):
@@ -44,7 +45,8 @@ class Runtime:
         rid=uuid.uuid4().hex
         self.store.save(rid,dict(query=query,history=[],steps=0,status='READY',pending=None))
         return self.advance(rid)
-    def advance(self, rid, approval=None):
+    def advance(self, rid, approval=None, single_step=False):
+        """推进一次运行；``single_step=True`` 时执行完一个工具立即返回（供 GraphRuntime 用）。"""
         s=self.store.load(rid)
         if s['status'] in ('DONE','FAILED','DENIED','BUDGET_EXHAUSTED'): return dict(run_id=rid,**s)
         if s['status']=='EXECUTING':
@@ -81,5 +83,7 @@ class Runtime:
                 record={'tool':tool.name,'arguments':call['arguments'],'error':message}; status='ERROR'
             self.store.span(rid,tool.name,status,time.monotonic()-started)
             s['history'].append(record); s['pending']=None; s['status']='READY'; self.store.save(rid,s)
+            if single_step:
+                return dict(run_id=rid, **s)
         else: s['status']='BUDGET_EXHAUSTED'
         self.store.save(rid,s); return dict(run_id=rid,**s)

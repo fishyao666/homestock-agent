@@ -53,9 +53,16 @@ local deterministic demo path.
   - User-confirmed long-term memory (brand / budget / frequency / avoid-product preferences).
   - Reminder refresh, listing, and resolve flow.
 - **Receipts & shopping plan**
-  - Text receipt draft and image receipt (PNG/JPEG) OCR draft, confirmed atomically.
-  - Product matching via normalization and string similarity; candidates require confirmation.
+  - Text receipt draft and image receipt (PNG/JPEG) OCR draft, confirmed atomically; OCR is
+    injectable so the pipeline is testable without Tesseract or system fonts.
+  - Multimodal product recognition endpoint (`POST /api/v1/products/recognize`) with an
+    injectable vision service, wired to barcode-backed entity disambiguation.
+  - Product matching via SKU normalization, BM25 lexical ranking, barcode exact match and
+    string similarity; ambiguous candidates require human confirmation.
   - Budget-aware plan that maximizes target stock fill first, then minimizes cost.
+- **Deployment & security**
+  - Optional API-key bearer auth (`configured_app` / `HOMESTOCK_REQUIRE_AUTH`).
+  - Optional periodic stock inspection with Redis lease; PostgreSQL DSN via `DB_DSN`.
 - **Web console** — local HTML/JS page for inventory, batches, receipts, reminders, and agent
   conversation; Swagger UI at `/docs`.
 

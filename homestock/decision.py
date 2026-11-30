@@ -4,6 +4,7 @@ from pathlib import Path
 from difflib import SequenceMatcher
 from pydantic import BaseModel, Field, ConfigDict, StrictInt
 from .inventory import InventoryEvent, Conflict
+from .search import bm25
 
 class Product(BaseModel):
     model_config=ConfigDict(extra='forbid')
@@ -12,6 +13,7 @@ class Product(BaseModel):
     aliases:list[str]=Field(default_factory=list,max_length=20)
     price_cents:StrictInt=Field(gt=0,le=1000000)
     target_quantity:StrictInt=Field(ge=0,le=20)
+    barcode:str|None=Field(default=None,max_length=40)
 
 class ReceiptLine(BaseModel):
     sku:str
@@ -65,15 +67,40 @@ class Decisions:
         with self.inventory.connect() as c:
             return [Product.model_validate_json(r[0]) for r in c.execute('SELECT payload FROM products ORDER BY sku')]
     def match(self,text):
-        needle=normalize(text); results=[]
-        for p in self.products():
+        """商品匹配 + 实体消歧。
+
+        综合三路信号：规范化别名的最长公共子串相似度、BM25 词汇检索分数、
+        条码/规格的强约束。条码精确命中直接判为唯一实体（无需人工确认），
+        规格冲突（250ml vs 1L）直接排除候选。
+        """
+        needle=normalize(text); products=self.products()
+        docs=[' '.join([p.name,*p.aliases]) for p in products]
+        lexical=bm25(text,docs) if products else []
+        max_lex=max(lexical) if lexical and max(lexical)>0 else 1.0
+        barcode_hits=[]
+        results=[]
+        for idx,p in enumerate(products):
             names=[normalize(x) for x in [p.name,*p.aliases]]
+            # 实体消歧 1：条码精确匹配（EAN/UPC 等，去空格与非数字）
+            digits=re.sub(r'\D','',text)
+            barcode_match=bool(digits and p.barcode and re.sub(r'\D','',p.barcode)==digits)
+            if barcode_match: barcode_hits.append(p.sku)
+            # 实体消歧 2：规格冲突排除
             if spec(text) and spec(p.name) and spec(text).isdisjoint(spec(p.name)): continue
-            score=max(SequenceMatcher(None,needle,n).ratio() for n in names)
-            results.append({'sku':p.sku,'name':p.name,'score':round(score,4)})
+            seq=max(SequenceMatcher(None,needle,n).ratio() for n in names)
+            lex=lexical[idx]/max_lex if lexical else 0.0
+            score=max(seq,lex)
+            results.append({'sku':p.sku,'name':p.name,'score':round(score,4),
+                            'barcode_match':barcode_match})
+        if barcode_hits:
+            results.sort(key=lambda x:(-int(x['barcode_match']),-x['score'],x['sku']))
+            unique=barcode_hits[0] if len(barcode_hits)==1 else None
+            return {'candidates':results[:5],'exact_unique':unique,
+                    'requires_confirmation':unique is None,'matched_by':'barcode'}
         results.sort(key=lambda x:(-x['score'],x['sku']))
-        exact=[r for r in results if r['score']==1]
-        return {'candidates':results[:5],'exact_unique':exact[0]['sku'] if len(exact)==1 else None,'requires_confirmation':True}
+        exact=[r for r in results if r['score']>=1]
+        return {'candidates':results[:5],'exact_unique':exact[0]['sku'] if len(exact)==1 else None,
+                'requires_confirmation':True,'matched_by':'name'}
     def draft(self,text,identity=None):
         rid=identity or hashlib.sha256(text.encode()).hexdigest()
         with self.inventory.connect() as c:
@@ -253,9 +280,18 @@ class Decisions:
                 return {'id':list_id,'status':row['status'],'changed':False}
             return {'id':list_id,'status':status,'changed':True}
 
-def ocr_image(data):
+def ocr_image(data, extractor=None):
+    """Extract receipt text from an image.
+
+    ``extractor`` 是可注入的 OCR 实现 ``(bytes) -> str``，便于无需 Tesseract 的
+    离线测试与替换云端 OCR；未注入时走本地 Tesseract。
+    """
     if len(data)>5*1024*1024: raise ValueError('image exceeds 5 MB')
     if not (data.startswith(b'\x89PNG\r\n\x1a\n') or data.startswith(b'\xff\xd8\xff')): raise ValueError('PNG or JPEG required')
+    if extractor is not None:
+        text=extractor(data)
+        if not isinstance(text,str): raise ValueError('OCR extractor must return text')
+        return text[:12000]
     if not shutil.which('tesseract'): raise RuntimeError('install Tesseract with eng and chi_sim language packs')
     from PIL import Image
     from io import BytesIO

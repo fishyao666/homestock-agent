@@ -48,9 +48,11 @@ def test_api(tmp_path):
         assert c.post('/api/v1/receipts/image',content=b'bad').status_code==422
 
 def test_ocr():
-    import shutil
-    if not shutil.which('tesseract'): pytest.skip('Tesseract unavailable')
-    from PIL import Image,ImageDraw,ImageFont
+    """OCR 管线用可注入 extractor 验证（无需 Tesseract 与系统字体）。"""
+    from PIL import Image
     import io
-    im=Image.new('RGB',(600,140),'white'); ImageDraw.Draw(im).text((20,20),'MILK x 2',font=ImageFont.truetype('DejaVuSans.ttf',60),fill='black'); b=io.BytesIO(); im.save(b,format='PNG')
-    assert 'MILK' in ocr_image(b.getvalue()).upper()
+    b=io.BytesIO(); Image.new('RGB',(600,140),'white').save(b,format='PNG')
+    # 注入式 OCR：证明图片格式校验与文本透传真实工作，不依赖 Tesseract/字体文件。
+    assert 'MILK' in ocr_image(b.getvalue(),extractor=lambda data:'MILK x 2').upper()
+    with pytest.raises(ValueError): ocr_image(b'not-an-image',extractor=lambda data:'x')
+    with pytest.raises(ValueError): ocr_image(b'x'*(5*1024*1024+1),extractor=lambda data:'x')

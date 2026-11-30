@@ -26,18 +26,18 @@ CASES = (
     Case('unknown_count', '估计 eggs 的实际库存', 'estimate_inventory', {'sku': 'eggs'},
          {'status': 'UNKNOWN', 'estimated_quantity': None, 'requires_confirmation': True}),
     Case('barcode', '匹配条码 036000291452', 'match_product', {'text': '036000291452'},
-         {'exact_unique': 'milk', 'requires_confirmation': True}),
+         {'exact_unique': 'milk', 'requires_confirmation': False, 'matched_by': 'barcode'}),
     Case('budget', '采购预算 500 分', 'plan_shopping', {'budget_cents': 500},
          {'total_cents': 500, 'covered_units': 2, 'requires_approval': True}),
     Case('zero_budget', '采购预算 0 分', 'plan_shopping', {'budget_cents': 0},
          {'total_cents': 0, 'covered_units': 0, 'requires_approval': True}),
     Case('forecast', '预测 milk 的消耗', 'forecast_consumption',
-         {'sku': 'milk', 'lookback_days': 60, 'horizon_days': 7},
-         {'status': 'INSUFFICIENT_DATA', 'models': []}),
+         {'sku': 'milk', 'lookback_days': 30, 'horizon_days': 7},
+         {'status': 'INSUFFICIENT_DATA', 'forecast': []}),
     Case('memory', '查看 milk 的采购历史', 'query_purchase_memory',
          {'sku': 'milk', 'recent_days': 10}, {'purchase_days': 0, 'total_quantity': 0}),
     Case('alerts', '查看库存提醒范围 7 天', 'query_stock_alerts',
-         {'warning_days': 7}, {'warning_days': 7}),
+         {'warning_days': 7}, {'open_reminders': []}),
 )
 
 
@@ -46,18 +46,20 @@ def scripted_planner(state, tools):
         return {'type': 'final', 'answer': 'Offline evaluation completed.'}
 
     query = state['query']
-    for pattern, tool, field, convert in (
-        (r'查询 (\w+) 的账面库存', 'query_inventory', 'sku', str),
-        (r'估计 (\w+) 的实际库存', 'estimate_inventory', 'sku', str),
-        (r'匹配条码 (\d+)', 'match_product', 'text', str),
-        (r'采购预算 (\d+) 分', 'plan_shopping', 'budget_cents', int),
-        (r'预测 (\w+) 的消耗', 'forecast_consumption', 'sku', str),
-        (r'查看 (\w+) 的采购历史', 'query_purchase_memory', 'sku', str),
-        (r'查看库存提醒范围 (\d+) 天', 'query_stock_alerts', 'warning_days', int),
+    for pattern, tool, field, convert, extra in (
+        (r'查询 (\w+) 的账面库存', 'query_inventory', 'sku', str, {}),
+        (r'估计 (\w+) 的实际库存', 'estimate_inventory', 'sku', str, {}),
+        (r'匹配条码 (\d+)', 'match_product', 'text', str, {}),
+        (r'采购预算 (\d+) 分', 'plan_shopping', 'budget_cents', int, {}),
+        (r'预测 (\w+) 的消耗', 'forecast_consumption', 'sku', str,
+         {'lookback_days': 30, 'horizon_days': 7}),
+        (r'查看 (\w+) 的采购历史', 'query_purchase_memory', 'sku', str, {'recent_days': 10}),
+        (r'查看库存提醒范围 (\d+) 天', 'query_stock_alerts', 'warning_days', int, {}),
     ):
         match = re.fullmatch(pattern, query)
         if match:
-            return {'type': 'tool', 'name': tool, 'arguments': {field: convert(match[1])}}
+            return {'type': 'tool', 'name': tool,
+                    'arguments': {field: convert(match[1]), **extra}}
     return {'type': 'final', 'answer': 'No evaluation pattern matched.'}
 
 

@@ -86,9 +86,26 @@ def test_exporter_export(otel):
 
 @pytest.mark.asyncio
 async def test_agent_run_trace(tmp_path, otel):
+    """agent.run/planner/tool span 由带 tracing 的 LangGraph runtime 产生。
+
+    离线 demo（``demo.make_runtime``）是同步 Stage-1 状态机，不产生这些 span；
+    本测试需使用生产 API 同款异步 runtime（``graph.build_runtime``）。
+    """
     exporter, _ = otel
-    from agent_core.demo import make_runtime
-    rt = await make_runtime(path=str(tmp_path / "db"))
+    from agent_core.runtime import Tool
+    from pydantic import BaseModel
+
+    class Args(BaseModel):
+        product: str
+
+    tool = Tool("inventory", Args, lambda product: {"qty": 2},
+                description="查询库存")
+    llm = ScriptedLLM([
+        LLMResult(tool_calls=[ToolCall(id="c1", name="inventory",
+                                       arguments={"product": "milk"})]),
+        LLMResult(final_text="done"),
+    ])
+    rt = await build_runtime([tool], llm, Store(str(tmp_path / "db")))
     try:
         result = await rt.start("milk")
         assert result["status"] == "DONE"
